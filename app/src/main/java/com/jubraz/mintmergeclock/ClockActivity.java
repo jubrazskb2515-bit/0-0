@@ -1,21 +1,18 @@
 package com.jubraz.mintmergeclock;
 
-import android.app.KeyguardManager;
-import android.content.Context;
-import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.DisplayMetrics;
-import android.util.TypedValue;
+import android.util.AttributeSet;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.res.ResourcesCompat;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -23,155 +20,120 @@ import java.util.Locale;
 
 public class ClockActivity extends AppCompatActivity {
 
-    private TextView tvHour;
-    private TextView tvMinute;
-    private TextView tvDate;
     private MergeableColonView mergeableColon;
+    private TextView timeText;
+    private TextView dateText;
+    private Typeface roundedFont;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, dd MMM", Locale.getDefault());
 
-    private final Handler timeHandler = new Handler(Looper.getMainLooper());
-    private final Runnable timeRunnable = new Runnable() {
+    private final Runnable clockRunnable = new Runnable() {
         @Override
         public void run() {
-            updateClockAndDate();
-            long now = System.currentTimeMillis();
-            long delay = 1000L - (now % 1000L);
-            timeHandler.postDelayed(this, Math.max(250L, delay));
+            updateClock();
+            handler.postDelayed(this, 1000L);
         }
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindowFlags();
-        setContentView(R.layout.activity_clock);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        tvHour = findViewById(R.id.tv_hour);
-        tvMinute = findViewById(R.id.tv_minute);
-        tvDate = findViewById(R.id.tv_date);
-        mergeableColon = findViewById(R.id.mergeable_colon);
-
-        applyFontStyle();
-        applyResponsiveSizing();
-        setupColonMergeAction();
-        updateClockAndDate();
-    }
-
-    private void configureWindowFlags() {
-        getWindow().addFlags(
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON |
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED |
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-        );
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
-        }
-
-        View decorView = getWindow().getDecorView();
-        decorView.setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
-                View.SYSTEM_UI_FLAG_FULLSCREEN |
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        );
-    }
-
-    private void applyFontStyle() {
-        Typeface roundedFont = null;
-        try {
-            roundedFont = ResourcesCompat.getFont(this, R.font.rounded_clock_font);
-        } catch (Exception ignored) {
-        }
-
+        roundedFont = Typeface.create("sans-serif-rounded", Typeface.BOLD);
         if (roundedFont == null) {
-            roundedFont = Typeface.create("sans-serif-rounded", Typeface.BOLD);
+            roundedFont = Typeface.DEFAULT_BOLD;
         }
 
-        tvHour.setTypeface(roundedFont, Typeface.BOLD);
-        tvMinute.setTypeface(roundedFont, Typeface.BOLD);
-        tvDate.setTypeface(roundedFont, Typeface.BOLD);
-    }
+        timeText = findViewById(getResources().getIdentifier("timeText", "id", getPackageName()));
+        dateText = findViewById(getResources().getIdentifier("dateText", "id", getPackageName()));
 
-    private void applyResponsiveSizing() {
-        DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int screenHeightPx = metrics.heightPixels;
-        float targetTimeHeightPx = screenHeightPx * 0.56f;
-        float scaledSp = targetTimeHeightPx / metrics.scaledDensity;
-        float clampedSp = Math.max(90f, Math.min(scaledSp, 220f));
-
-        tvHour.setTextSize(TypedValue.COMPLEX_UNIT_SP, clampedSp);
-        tvMinute.setTextSize(TypedValue.COMPLEX_UNIT_SP, clampedSp);
-
-        float dateSp = Math.max(18f, Math.min(clampedSp * 0.14f, 26f));
-        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, dateSp);
-    }
-
-    private void setupColonMergeAction() {
-        mergeableColon.setOnDotsMergedListener(this::onUnlockAlgorithmPassed);
-    }
-
-    private void onUnlockAlgorithmPassed() {
-        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-        boolean isLocked = km != null && km.isKeyguardLocked();
-
-        if (isLocked) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
-                    @Override
-                    public void onDismissSucceeded() {
-                        goToMainScreen();
-                    }
-                });
-            } else {
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
-                finish();
-            }
+        int colonId = getResources().getIdentifier("mergeableColon", "id", getPackageName());
+        View foundColon = colonId != 0 ? findViewById(colonId) : null;
+        if (foundColon instanceof MergeableColonView) {
+            mergeableColon = (MergeableColonView) foundColon;
         } else {
-            goToMainScreen();
+            mergeableColon = new MergeableColonView(this);
         }
+
+        if (timeText != null) {
+            timeText.setTypeface(roundedFont);
+        }
+        if (dateText != null) {
+            dateText.setTypeface(roundedFont);
+        }
+
+        updateClock();
     }
 
-    private void goToMainScreen() {
-        Intent homeIntent = new Intent(Intent.ACTION_MAIN);
-        homeIntent.addCategory(Intent.CATEGORY_HOME);
-        homeIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(homeIntent);
-        finish();
-    }
-
-    private void updateClockAndDate() {
+    private void updateClock() {
         Date now = new Date();
-        SimpleDateFormat hourFormat = new SimpleDateFormat("hh", Locale.getDefault());
-        SimpleDateFormat minuteFormat = new SimpleDateFormat("mm", Locale.getDefault());
-        SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, MMM d", Locale.getDefault());
-
-        tvHour.setText(hourFormat.format(now));
-        tvMinute.setText(minuteFormat.format(now));
-        tvDate.setText(dateFormat.format(now));
+        if (timeText != null) {
+            timeText.setText(timeFormat.format(now));
+        }
+        if (dateText != null) {
+            dateText.setText(dateFormat.format(now));
+        }
+        if (mergeableColon != null) {
+            mergeableColon.togglePulse();
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (mergeableColon != null) {
-            mergeableColon.resetState();
-        }
-        timeHandler.removeCallbacks(timeRunnable);
-        timeHandler.post(timeRunnable);
+        handler.removeCallbacks(clockRunnable);
+        handler.post(clockRunnable);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        timeHandler.removeCallbacks(timeRunnable);
+        handler.removeCallbacks(clockRunnable);
     }
 
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        timeHandler.removeCallbacks(timeRunnable);
+    public static class MergeableColonView extends View {
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean visibleDot = true;
+
+        public MergeableColonView(android.content.Context context) {
+            super(context);
+            init();
+        }
+
+        public MergeableColonView(android.content.Context context, AttributeSet attrs) {
+            super(context, attrs);
+            init();
+        }
+
+        public MergeableColonView(android.content.Context context, AttributeSet attrs, int defStyleAttr) {
+            super(context, attrs, defStyleAttr);
+            init();
+        }
+
+        private void init() {
+            dotPaint.setColor(Color.WHITE);
+            dotPaint.setStyle(Paint.Style.FILL);
+        }
+
+        public void togglePulse() {
+            visibleDot = !visibleDot;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (!visibleDot) {
+                return;
+            }
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float radius = Math.max(4f, Math.min(cx, cy) * 0.18f);
+            float offset = radius * 2.2f;
+            canvas.drawCircle(cx, cy - offset, radius, dotPaint);
+            canvas.drawCircle(cx, cy + offset, radius, dotPaint);
+        }
     }
 }
